@@ -4,6 +4,20 @@ import os
 import re
 
 
+def get_yosys_cmd():
+    yosys_bin = os.environ.get("SECIC3_YOSYS", "yosys").strip()
+    yosys_args = os.environ.get("SECIC3_YOSYS_ARGS", "").strip()
+    if yosys_args:
+        return f"{yosys_bin} {yosys_args}"
+    return yosys_bin
+
+
+def run_checked(cmd):
+    ret = os.system(cmd)
+    if ret != 0:
+        raise RuntimeError(f"Command failed ({ret}): {cmd}")
+
+
 def flatten_verilog(input_path, output_path, top, no_assumption):
     # create a temporary yosys script using the input arguments
     with open("scripts/flatten_verilog.ys", "r") as file:
@@ -18,11 +32,11 @@ def flatten_verilog(input_path, output_path, top, no_assumption):
 
     # run yosys with the temporary script and remove the temporary script
     if no_assumption:
-        flatten_command = f"yosys -D ASSUME_ON=0 -s scripts/flatten_verilog_temp.ys"
+        flatten_command = f"{get_yosys_cmd()} -D ASSUME_ON=0 -s scripts/flatten_verilog_temp.ys"
     else:
-        flatten_command = f"yosys -D ASSUME_ON=1 -s scripts/flatten_verilog_temp.ys"
-    os.system(flatten_command)
-    os.system("rm scripts/flatten_verilog_temp.ys")
+        flatten_command = f"{get_yosys_cmd()} -D ASSUME_ON=1 -s scripts/flatten_verilog_temp.ys"
+    run_checked(flatten_command)
+    run_checked("rm scripts/flatten_verilog_temp.ys")
     print(flatten_command)
 
 def verilog_to_aig(input_path, output_path, top):
@@ -39,8 +53,8 @@ def verilog_to_aig(input_path, output_path, top):
         file.close()
 
     # run yosys with the temporary script and remove the temporary script
-    os.system("yosys -s scripts/verilog_to_aig_temp.ys")
-    os.system("rm scripts/verilog_to_aig_temp.ys")
+    run_checked(f"{get_yosys_cmd()} -s scripts/verilog_to_aig_temp.ys")
+    run_checked("rm scripts/verilog_to_aig_temp.ys")
 
     # Collect all the predicate variables and write to a file
     map_path = output_path.replace(".aig", ".map")
@@ -154,6 +168,23 @@ def verilog_to_aig(input_path, output_path, top):
             )
 
 
+def verilog_to_btor(input_path, output_path, top):
+    # create a temporary yosys script using the input arguments
+    with open("scripts/verilog_to_btor.ys", "r") as file:
+        content = file.read()
+        file.close()
+    content = content.replace("input_path", input_path)
+    content = content.replace("output_path", output_path)
+    content = content.replace("top_module", top)
+    with open("scripts/verilog_to_btor_temp.ys", "w") as file:
+        file.write(content)
+        file.close()
+
+    # run yosys with the temporary script and remove the temporary script
+    run_checked(f"{get_yosys_cmd()} -s scripts/verilog_to_btor_temp.ys")
+    run_checked("rm scripts/verilog_to_btor_temp.ys")
+
+
 def create_miter(input_path, output_path, top):
     # create a miter circuit, i.e. creating two copies for equivalence checking
     with open("scripts/create_miter.ys", "r") as file:
@@ -169,8 +200,8 @@ def create_miter(input_path, output_path, top):
     file.close()
 
     # run yosys with the temporary script and remove the temporary script
-    os.system("yosys -s scripts/create_miter_temp.ys")
-    os.system("rm scripts/create_miter_temp.ys")
+    run_checked(f"{get_yosys_cmd()} -s scripts/create_miter_temp.ys")
+    run_checked("rm scripts/create_miter_temp.ys")
 
 import re
 
@@ -217,7 +248,7 @@ if __name__ == "__main__":
         "--option",
         dest="option",
         required=True,
-        help="available options: flatten verilog_to_aig create_miter",
+        help="available options: flatten verilog_to_aig verilog_to_btor create_miter",
     )
     parser.add_argument(
         "--no_assumption",
@@ -238,6 +269,11 @@ if __name__ == "__main__":
             print("Invalid output file, must be a .aig file")
             sys.exit(1)
         verilog_to_aig(args.input_path, args.output_path, args.top)
+    elif args.option == "verilog_to_btor":
+        if not args.output_path.endswith(".btor") and not args.output_path.endswith(".btor2"):
+            print("Invalid output file, must be a .btor or .btor2 file")
+            sys.exit(1)
+        verilog_to_btor(args.input_path, args.output_path, args.top)
     elif args.option == "create_miter":
         create_miter(args.input_path, args.output_path, args.top)
     elif args.option == "remove_f_blocks":

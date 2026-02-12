@@ -8,3 +8,6 @@
 	path = solvers/rIC3_exp
 	url = git@github.com:qinhant/rIC3_exp.git
 	branch = predicate_exp
+[submodule "solvers/sby"]
+	path = solvers/sby
+	url = https://github.com/YosysHQ/sby
