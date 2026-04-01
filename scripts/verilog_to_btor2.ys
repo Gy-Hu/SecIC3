@@ -1,0 +1,8 @@
+read_verilog -sv -formal input_path
+prep -top top_module
+flatten
+memory -nomap
+hierarchy -check
+setundef -undriven -init -expose
+chformal -lower
+write_btor -s output_path

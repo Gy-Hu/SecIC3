@@ -1,4 +1,7 @@
 [workspace]
 members = [
     "solvers/rIC3"
-        ]
+]
+exclude = [
+    "solvers/rIC3_exp"
+]

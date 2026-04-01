@@ -18,10 +18,11 @@ OPTIND=1
 # ---------------------------------------------------------------------------
 
 usage() {
-  echo "Usage: $0 [-fasrimpdxnkgvO suffix] <design>"
+  echo "Usage: $0 [-fasrimpdxnkgbvO suffix] <design>"
   echo "Options:"
   echo "  -f   Flatten the netlist"
   echo "  -a   Transform the netlist into AIGER format"
+  echo "  -b   Transform the netlist into BTOR2 format"
   echo "  -s   Add shortcut signals"
   echo "  -r   Run ABC with PDR"
   echo "  -i   Interpret the log"
@@ -43,6 +44,7 @@ usage() {
 
 flatten=false
 aig=false
+btor2=false
 shortcut=false
 pdr=false
 interpret=false
@@ -56,10 +58,11 @@ rIC3=false
 verbose=false
 suffix=""
 
-while getopts "fasrimpdxnkgvO:" opt; do
+while getopts "fabsrimpdxnkgvO:" opt; do
   case $opt in
     f) flatten=true ;;
     a) aig=true ;;
+    b) btor2=true ;;
     s) shortcut=true ;;
     r) pdr=true ;;
     i) interpret=true ;;
@@ -149,6 +152,19 @@ if $aig && ! $reuse; then
     --output "${output_dir}/${file}.aig" \
     --top "${top}" \
     --option verilog_to_aig
+fi
+
+# ---------------------------------------------------------------------------
+# Step 3b: Convert to BTOR2 format
+# ---------------------------------------------------------------------------
+
+if $btor2 && ! $reuse; then
+  echo "Transforming Verilog to BTOR2 format for ${design}..."
+  python3 scripts/transform_verilog.py \
+    --input "${output_dir}/${file}.sv" \
+    --output "${output_dir}/${file}.btor2" \
+    --top "${top}" \
+    --option verilog_to_btor2
 fi
 
 # ---------------------------------------------------------------------------

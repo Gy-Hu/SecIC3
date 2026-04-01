@@ -153,6 +153,21 @@ def verilog_to_aig(input_path, output_path, top):
             )
 
 
+def verilog_to_btor2(input_path, output_path, top):
+    # Create a temporary yosys script using the input arguments
+    with open("scripts/verilog_to_btor2.ys", "r") as file:
+        content = file.read()
+    content = content.replace("input_path", input_path)
+    content = content.replace("output_path", output_path)
+    content = content.replace("top_module", top)
+    with open("scripts/verilog_to_btor2_temp.ys", "w") as file:
+        file.write(content)
+
+    # Run yosys with the temporary script and remove the temporary script
+    os.system("yosys -s scripts/verilog_to_btor2_temp.ys")
+    os.system("rm scripts/verilog_to_btor2_temp.ys")
+
+
 def create_miter(input_path, output_path, top):
     # Create a miter circuit, i.e. creating two copies for equivalence checking
     with open("scripts/create_miter.ys", "r") as file:
@@ -215,7 +230,7 @@ if __name__ == "__main__":
         "--option",
         dest="option",
         required=True,
-        help="available options: flatten verilog_to_aig create_miter",
+        help="available options: flatten verilog_to_aig verilog_to_btor2 create_miter",
     )
     parser.add_argument(
         "--no_assumption",
@@ -236,6 +251,11 @@ if __name__ == "__main__":
             print("Invalid output file, must be a .aig file")
             sys.exit(1)
         verilog_to_aig(args.input_path, args.output_path, args.top)
+    elif args.option == "verilog_to_btor2":
+        if not args.output_path.endswith(".btor2"):
+            print("Invalid output file, must be a .btor2 file")
+            sys.exit(1)
+        verilog_to_btor2(args.input_path, args.output_path, args.top)
     elif args.option == "create_miter":
         create_miter(args.input_path, args.output_path, args.top)
     elif args.option == "remove_f_blocks":
