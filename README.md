@@ -20,14 +20,13 @@ SecIC3/
 ├── verilog/             # Hardware designs and benchmarks (.sv)
 │   └── design_info/     # Secret fanout metadata (JSON)
 ├── scripts/             # Python & Bash pipeline scripts, Yosys synthesis scripts (.ys)
-├── solvers/             # Verification engines (git submodules)
+├── solvers/             # Vendored verification engines
 │   ├── rIC3/            # Rust IC3 implementation
 │   ├── rIC3_exp/        # Experimental rIC3 with predicate support
 │   └── abc_exp/         # Modified ABC solver
 ├── yosys_output/        # Intermediate synthesis outputs (.aig, .map)
 ├── abc_output/          # Solver output files (.cex, .pla)
-├── docker/              # Dockerfile for reproducible builds
-└── Cargo.toml           # Rust workspace configuration
+└── docker/              # Dockerfile for reproducible builds
 ```
 
 ### Key Scripts
@@ -74,7 +73,7 @@ For VSCode devcontainer support, the image must be named `shortcutlogic`.
    cargo build --release --manifest-path solvers/rIC3/Cargo.toml
 
    # Build the SecIC3-enabled rIC3_exp backend
-   cargo build --release
+   cargo build --release --manifest-path solvers/rIC3_exp/Cargo.toml
 
    # Build ABC
    cd solvers/abc_exp && make -j$(nproc)
@@ -133,7 +132,6 @@ benchmark is:
 
 ```bash
 # Build the modified ABC backend locally.
-git submodule update --init solvers/abc_exp
 make -C solvers/abc_exp -j$(sysctl -n hw.ncpu 2>/dev/null || nproc)
 
 # Baseline ABC/PDR and SecIC3 equivalence-predicate configuration.
@@ -161,8 +159,9 @@ python3 scripts/collect_eval.py \
 To run the full 160-run sweep, including rIC3 configurations, build both Rust
 backends first. `ric3_orig` uses the baseline binary at
 `solvers/rIC3/target/release/rIC3`. The other `ric3_*` configurations use the
-SecIC3-enabled rIC3_exp binary from the workspace root. The scripts also accept
-`RIC3_BASELINE=/path/to/rIC3` and `RIC3_EXP=/path/to/rIC3`.
+SecIC3-enabled rIC3_exp binary at `solvers/rIC3_exp/target/release/rIC3`. The
+scripts also accept `RIC3_BASELINE=/path/to/rIC3` and
+`RIC3_EXP=/path/to/rIC3`.
 
 ```bash
 python3 scripts/collect_eval.py --timeout 60
@@ -191,7 +190,7 @@ Solver binaries can be discovered from the repo-local build paths or from your
 `PATH`:
 
 ```bash
-# ABC (build from the submodule, then symlink or add to PATH)
+# ABC (build locally, then symlink or add to PATH)
 cd solvers/abc_exp && make -j$(nproc)
 sudo ln -s $(realpath abc) /usr/local/bin/abc_exp
 
@@ -199,9 +198,9 @@ sudo ln -s $(realpath abc) /usr/local/bin/abc_exp
 cargo build --release --manifest-path solvers/rIC3/Cargo.toml
 sudo ln -s $(realpath solvers/rIC3/target/release/rIC3) /usr/local/bin/rIC3_baseline
 
-# rIC3_exp (build from the workspace root)
-cargo build --release
-sudo ln -s $(realpath target/release/rIC3) /usr/local/bin/rIC3_exp_latest
+# rIC3_exp
+cargo build --release --manifest-path solvers/rIC3_exp/Cargo.toml
+sudo ln -s $(realpath solvers/rIC3_exp/target/release/rIC3) /usr/local/bin/rIC3_exp_latest
 ```
 
 Verify both are accessible:

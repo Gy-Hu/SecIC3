@@ -161,9 +161,7 @@ ric3_baseline_path = (
     or shutil.which("rIC3_baseline")
 )
 ric3_exp_path = (
-    local_executable("target", "release", "rIC3_exp_latest")
-    or local_executable("solvers", "rIC3_exp", "target", "release", "rIC3_exp_latest")
-    or local_executable("target", "release", "rIC3")
+    local_executable("solvers", "rIC3_exp", "target", "release", "rIC3_exp_latest")
     or local_executable("solvers", "rIC3_exp", "target", "release", "rIC3")
     or shutil.which("rIC3_exp_latest")
 )
@@ -326,7 +324,7 @@ with open(log_filename, "w") as log_file:
         log(f"ok: {ric3_exp_path}\n")
     elif needs_ric3_exp:
         log("WARNING: rIC3_exp techniques selected, but rIC3_exp is unavailable; those runs will be skipped.\n")
-        log("Build it with: cargo build --release\n")
+        log("Build it with: cargo build --release --manifest-path solvers/rIC3_exp/Cargo.toml\n")
     else:
         log("not needed for selected techniques\n")
 

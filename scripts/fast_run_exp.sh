@@ -122,12 +122,8 @@ resolve_ric3_baseline() {
 resolve_ric3_exp() {
   if [ -n "${RIC3_EXP:-}" ]; then
     echo "${RIC3_EXP}"
-  elif [ -x "${repo_root}/target/release/rIC3_exp_latest" ]; then
-    echo "${repo_root}/target/release/rIC3_exp_latest"
   elif [ -x "${repo_root}/solvers/rIC3_exp/target/release/rIC3_exp_latest" ]; then
     echo "${repo_root}/solvers/rIC3_exp/target/release/rIC3_exp_latest"
-  elif [ -x "${repo_root}/target/release/rIC3" ]; then
-    echo "${repo_root}/target/release/rIC3"
   elif [ -x "${repo_root}/solvers/rIC3_exp/target/release/rIC3" ]; then
     echo "${repo_root}/solvers/rIC3_exp/target/release/rIC3"
   elif command -v rIC3_exp_latest >/dev/null 2>&1; then
