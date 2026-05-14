@@ -12,6 +12,8 @@ Usage:
 import argparse
 import datetime
 import os
+import signal
+import shutil
 import subprocess
 import sys
 import time
@@ -25,9 +27,27 @@ parse = argparse.ArgumentParser()
 parse.add_argument(
     "--timeout", dest="timeout", default="60", help="timeout in minutes"
 )
+parse.add_argument(
+    "--designs",
+    dest="designs",
+    default="all",
+    help="comma-separated design labels to run, or 'all'",
+)
+parse.add_argument(
+    "--techniques",
+    dest="techniques",
+    default="all",
+    help="comma-separated technique labels to run, or 'all'",
+)
+parse.add_argument(
+    "--list",
+    dest="list_only",
+    action="store_true",
+    help="list available design and technique labels, then exit",
+)
 args = parse.parse_args()
 
-USER_TIMEOUT = datetime.timedelta(minutes=float(args.timeout)).seconds
+USER_TIMEOUT = round(float(args.timeout) * 60)
 # Add a small grace period (5 %, capped at 60 s) so the subprocess has time
 # to clean up before the outer timeout fires.
 TIMEOUT = USER_TIMEOUT + min(60, round(USER_TIMEOUT * 0.05))
@@ -36,11 +56,12 @@ TIMEOUT = USER_TIMEOUT + min(60, round(USER_TIMEOUT * 0.05))
 # Paths
 # ---------------------------------------------------------------------------
 
-scripts_folder = os.path.relpath(os.path.dirname(__file__))
+scripts_folder = os.path.abspath(os.path.dirname(__file__))
 eval_script = os.path.join(scripts_folder, "fast_run_exp.sh")
 
-cwd = os.path.join(scripts_folder, "..")
-output_folder = os.path.relpath(os.path.join(cwd, "output"))
+cwd = os.path.abspath(os.path.join(scripts_folder, ".."))
+output_folder = os.path.join(cwd, "output")
+os.makedirs(output_folder, exist_ok=True)
 log_filename = os.path.join(
     output_folder, datetime.datetime.now().strftime("eval_%Y%m%d_%H%M.log")
 )
@@ -66,7 +87,7 @@ examples = {
 # Technique configurations
 #
 # base_flags are prepended to every run:
-#   f = flatten, a = AIGER conversion, y = verify invariant
+#   f = flatten, a = AIGER conversion
 #
 # Each technique entry maps a label to the additional flags passed to
 # fast_run_exp.sh.  Prefixes:  abc_ = ABC/PDR back-end, ric3_ = rIC3 back-end
@@ -102,6 +123,55 @@ technique_flags = {
 eval_order = technique_flags.keys()
 
 
+def parse_selection(raw: str, choices, label: str) -> list[str]:
+    """Parse a comma-separated selection and validate it against known labels."""
+    if raw == "all":
+        return list(choices)
+    selected = [item.strip() for item in raw.split(",") if item.strip()]
+    unknown = sorted(set(selected) - set(choices))
+    if unknown:
+        print(f"Unknown {label} label(s): {', '.join(unknown)}", file=sys.stderr)
+        print(f"Known {label} labels: {', '.join(choices)}", file=sys.stderr)
+        sys.exit(2)
+    return selected
+
+
+def local_executable(*parts: str) -> str | None:
+    """Return a repo-local executable if it exists."""
+    candidate = os.path.join(cwd, *parts)
+    return candidate if os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
+
+
+selected_examples = parse_selection(args.designs, examples.keys(), "design")
+selected_techniques = parse_selection(args.techniques, technique_flags.keys(), "technique")
+
+if args.list_only:
+    print("Designs:")
+    print("\n".join(f"  {name}: {stem}" for name, stem in examples.items()))
+    print("\nTechniques:")
+    print("\n".join(f"  {name}: {base_flags}{flags}" for name, flags in technique_flags.items()))
+    sys.exit(0)
+
+abc_path = (
+    local_executable("solvers", "abc_exp", "abc")
+    or shutil.which("abc_exp")
+)
+ric3_path = (
+    local_executable("target", "release", "rIC3_exp_latest")
+    or local_executable("solvers", "rIC3_exp", "target", "release", "rIC3_exp_latest")
+    or local_executable("target", "release", "rIC3")
+    or local_executable("solvers", "rIC3_exp", "target", "release", "rIC3")
+    or shutil.which("rIC3_exp_latest")
+    or shutil.which("rIC3")
+)
+
+runner_env = os.environ.copy()
+if abc_path:
+    runner_env["ABC_EXP"] = abc_path
+if ric3_path:
+    runner_env["RIC3_EXP"] = ric3_path
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -113,7 +183,8 @@ def log_eval(
     result_file: str,
     flags: str,
     output_label: str,
-    timeout: str,
+    timeout: int,
+    env: dict[str, str],
     valid_retcodes: dict[int, str] = {0: "ok"},
     log: Callable[[str], None],
 ):
@@ -125,11 +196,36 @@ def log_eval(
     eval_args = f"-{flags} -O {output_label} {example}"
     cmd = f"{eval_script} {eval_args}"
     log(f">> {cmd}   ===> ")
+    proc = None
     try:
-        subprocess.run(
-            cmd, shell=True, cwd=cwd, capture_output=True, check=True, timeout=timeout
+        proc = subprocess.Popen(
+            cmd,
+            shell=True,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            start_new_session=True,
         )
+        stdout, stderr = proc.communicate(timeout=timeout)
+        if proc.returncode != 0:
+            raise subprocess.CalledProcessError(
+                proc.returncode, cmd, output=stdout, stderr=stderr
+            )
     except subprocess.TimeoutExpired:
+        if proc is not None and sys.platform != "win32":
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.communicate()
         log(f"TIMEOUT ({USER_TIMEOUT}s)\n")
         return
     except subprocess.CalledProcessError as err:
@@ -191,58 +287,36 @@ with open(log_filename, "w") as log_file:
 
     # --- Check that abc_exp is available -----------------------------------
     log("#### Ensuring `abc_exp` is available ####\n")
-    cmd = "which abc_exp"
-    log(f">> {cmd}   ===>   ")
-    try:
-        subprocess.run(cmd, shell=True, check=True, capture_output=True)
-        log("ok\n")
-    except subprocess.CalledProcessError:
-        log("  ERROR: abc_exp is not in the path\n")
-
-        solver_dir = os.path.join(cwd, "solvers/abc_exp")
-        solver = os.path.join(solver_dir, "abc")
-        cmd = f"realpath {solver}"
-        log(f">> {cmd}   ===>   ")
-        try:
-            subprocess.run(cmd, shell=True, check=True, capture_output=True)
-            log("ok\n")
-        except subprocess.CalledProcessError:
-            log("ERROR: abc_exp is not built \n")
-            if input(f"Rebuild {solver} (via make)? [y/N] ").lower() in ["y", "yes"]:
-                subprocess.run("make", shell=True, cwd=solver_dir, check=True)
-                log("Built!\n\n")
-            else:
-                log("Quitting.\n")
-                sys.exit(1)
-
-        cmd = f"ln -s $(realpath {solver}) /bin/abc_exp"
-        log("Can add `abc_exp` to $PATH via a symlink:\n")
-        log(f">> {cmd}  # (proposed)\n")
-        if input("Add `abc_exp` to $PATH? [y/N] ").lower() in ["y", "yes"]:
-            log(f">> {cmd}   ===>   ")
-            subprocess.run(cmd, shell=True, check=True)
-            log("ok\n")
-        else:
-            log("Quitting.\n")
-            sys.exit(1)
+    if abc_path:
+        log(f"ok: {abc_path}\n")
+    elif any("ric3" not in tech for tech in selected_techniques):
+        log("ERROR: ABC/PDR techniques selected, but abc_exp is unavailable.\n")
+        log("Build it with: make -C solvers/abc_exp\n")
+        sys.exit(1)
+    else:
+        log("not needed for selected techniques\n")
 
     log("\n\n")
 
     # --- Check that rIC3 is available --------------------------------------
     log("#### Ensuring `rIC3` is available ####\n")
-    cmd = "which rIC3_exp_latest"
-    log(f">> {cmd}   ===>   ")
-    try:
-        subprocess.run(cmd, shell=True, check=True, capture_output=True)
-        log("ok\n")
-    except subprocess.CalledProcessError:
-        log("  ERROR: rIC3 is not in the path\n")
+    if ric3_path:
+        log(f"ok: {ric3_path}\n")
+    elif any("ric3" in tech for tech in selected_techniques):
+        log("WARNING: rIC3 techniques selected, but rIC3_exp_latest is unavailable; those runs will be skipped.\n")
+    else:
+        log("not needed for selected techniques\n")
 
     log("\n\n")
 
     # --- Run all technique × benchmark combinations -----------------------
-    for tech in eval_order:
-        for name, ex in examples.items():
+    for tech in selected_techniques:
+        if "ric3" in tech and not ric3_path:
+            log(f"#### Skipping technique {tech}: rIC3 unavailable ####\n\n")
+            continue
+
+        for name in selected_examples:
+            ex = examples[name]
             log(f"#### Evaluating technique {tech} on example {name} #### \n")
 
             if "ric3" in tech:
@@ -268,6 +342,7 @@ with open(log_filename, "w") as log_file:
                 flags=flags,
                 output_label=tech,
                 timeout=TIMEOUT,
+                env=runner_env,
                 valid_retcodes=valid_retcodes,
                 log=log,
             )

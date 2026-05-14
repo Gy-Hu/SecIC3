@@ -1,4 +1,4 @@
-#!/usr/bin/bash
+#!/usr/bin/env bash
 #
 # fast_run_exp.sh — Main pipeline orchestrator for SecIC3 experiments.
 #
@@ -12,6 +12,9 @@
 # See usage() below for the full list of flags.
 
 OPTIND=1
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "${script_dir}/.." && pwd)"
+cd "${repo_root}" || exit 1
 
 # ---------------------------------------------------------------------------
 # Usage
@@ -91,6 +94,38 @@ fi
 design=$1
 output_dir="output/${design}${suffix}_exp"
 top="top"
+
+resolve_abc() {
+  if [ -n "${ABC_EXP:-}" ]; then
+    echo "${ABC_EXP}"
+  elif [ -x "${repo_root}/solvers/abc_exp/abc" ]; then
+    echo "${repo_root}/solvers/abc_exp/abc"
+  elif command -v abc_exp >/dev/null 2>&1; then
+    command -v abc_exp
+  else
+    return 1
+  fi
+}
+
+resolve_ric3() {
+  if [ -n "${RIC3_EXP:-}" ]; then
+    echo "${RIC3_EXP}"
+  elif [ -x "${repo_root}/target/release/rIC3_exp_latest" ]; then
+    echo "${repo_root}/target/release/rIC3_exp_latest"
+  elif [ -x "${repo_root}/solvers/rIC3_exp/target/release/rIC3_exp_latest" ]; then
+    echo "${repo_root}/solvers/rIC3_exp/target/release/rIC3_exp_latest"
+  elif [ -x "${repo_root}/target/release/rIC3" ]; then
+    echo "${repo_root}/target/release/rIC3"
+  elif [ -x "${repo_root}/solvers/rIC3_exp/target/release/rIC3" ]; then
+    echo "${repo_root}/solvers/rIC3_exp/target/release/rIC3"
+  elif command -v rIC3_exp_latest >/dev/null 2>&1; then
+    command -v rIC3_exp_latest
+  elif command -v rIC3 >/dev/null 2>&1; then
+    command -v rIC3
+  else
+    return 1
+  fi
+}
 
 # Clean the output directory unless we are reusing previous artifacts.
 if ! $reuse; then
@@ -184,9 +219,14 @@ fi
 
 if $pdr; then
   pdr_commands="${pdr_commands} ps;"
+  if ! abc_bin="$(resolve_abc)"; then
+    echo "ERROR: cannot find abc_exp. Build solvers/abc_exp/abc or set ABC_EXP." >&2
+    exit 127
+  fi
   echo "Running ABC with PDR for ${design}..."
+  echo "ABC binary is: ${abc_bin}"
   echo "PDR commands are: ${pdr_commands}"
-  abc_exp -c "${pdr_commands}" > "${output_dir}/pdr_${file}.log"
+  "${abc_bin}" -c "${pdr_commands}" > "${output_dir}/pdr_${file}.log"
 fi
 
 # ---------------------------------------------------------------------------
@@ -205,17 +245,23 @@ fi
 map_path="--model-map ${output_dir}/${file}.map"
 relation_path="--relation-file ${output_dir}/${file}.relation"
 
-rIC3_options=""
+rIC3_options="--no-abc"
 if $symmetry;   then rIC3_options="${rIC3_options} --symmetry"; fi
 if $predicate;  then rIC3_options="${rIC3_options} --equiv-predicate"; fi
 if $iterative;  then rIC3_options="${rIC3_options} --iterative-predicate-replacement"; fi
 if $exhaustive; then rIC3_options="${rIC3_options} --exhaustive-predicate-replacement"; fi
 
+ric3_status=0
 if $rIC3; then
-  rIC3_command="rIC3_exp_latest --engine ic3 ${map_path} ${relation_path} ${rIC3_options} ${output_dir}/${file}.aig"
+  if ! ric3_bin="$(resolve_ric3)"; then
+    echo "ERROR: cannot find rIC3_exp_latest. Build rIC3_exp or set RIC3_EXP." >&2
+    exit 127
+  fi
+  rIC3_command="${ric3_bin} --engine ic3 ${map_path} ${relation_path} ${rIC3_options} ${output_dir}/${file}.aig"
   echo "Running rIC3 for ${design}..."
   echo "$rIC3_command"
   eval "$rIC3_command" > "${output_dir}/ric3_${file}.log" 2>&1
+  ric3_status=$?
 fi
 
 # ---------------------------------------------------------------------------
@@ -248,3 +294,6 @@ if $pdr && $interpret; then
 fi
 
 echo "Script completed."
+if $rIC3; then
+  exit "${ric3_status}"
+fi

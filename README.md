@@ -70,7 +70,14 @@ For VSCode devcontainer support, the image must be named `shortcutlogic`.
    ```
 4. Build solvers:
    ```bash
-   # Build rIC3
+   # Build the SecIC3-enabled rIC3 backend
+   git submodule update --init solvers/rIC3_exp
+   git -C solvers/rIC3_exp submodule update --init \
+     deps/giputils deps/satif deps/abc-rs deps/btor-rs \
+     deps/cadical-rs deps/kissat-rs deps/logicrs
+   git -C solvers/rIC3_exp/deps/abc-rs submodule update --init
+   git -C solvers/rIC3_exp/deps/cadical-rs submodule update --init
+   git -C solvers/rIC3_exp/deps/kissat-rs submodule update --init
    cargo build --release
 
    # Build ABC
@@ -122,6 +129,59 @@ bash scripts/fast_run_exp.sh -fasrimp multiplier_miter
 bash scripts/fast_run_exp.sh -fasg multiplier_miter
 ```
 
+## Reproducing the Paper Experiments
+
+The paper evaluates 10 designs across ABC/PDR and rIC3 configurations.  A
+quick sanity check that reproduces the main speedup trend on the Multiplier
+benchmark is:
+
+```bash
+# Build the modified ABC backend locally.
+git submodule update --init solvers/abc_exp
+make -C solvers/abc_exp -j$(sysctl -n hw.ncpu 2>/dev/null || nproc)
+
+# Baseline ABC/PDR and SecIC3 equivalence-predicate configuration.
+python3 scripts/collect_eval.py \
+  --designs multiplier \
+  --techniques abc_orig,ept \
+  --timeout 5
+```
+
+On macOS, this run produced:
+
+| Design | Technique | Result | Time |
+|--------|-----------|--------|------|
+| `multiplier` | `abc_orig` | proved | 12.48 s |
+| `multiplier` | `ept` | proved | 0.05 s |
+
+To run all ABC/PDR configurations from the paper:
+
+```bash
+python3 scripts/collect_eval.py \
+  --techniques abc_orig,sc,ept,epi,sc_ept,sc_epi,epx,sc_epx \
+  --timeout 60
+```
+
+To run the full 160-run sweep, including rIC3 configurations, build the
+SecIC3-enabled rIC3 backend first. The local binary is `target/release/rIC3`;
+the scripts also accept `RIC3_EXP=/path/to/rIC3` or a compatibility symlink
+named `rIC3_exp_latest`.
+
+```bash
+python3 scripts/collect_eval.py --timeout 60
+```
+
+For rIC3 experiments, `fast_run_exp.sh` passes `--no-abc` to the rIC3 backend.
+The rIC3_exp frontend also bypasses its ABC preprocessor when relation-guided
+modes such as `--symmetry` or `--equiv-predicate` are enabled. The SecIC3
+relation and predicate map are generated before the solver run, and the
+rIC3_exp ABC preprocessor can otherwise optimize away the predicate structure
+needed by the heuristic.
+
+The batch runner writes timestamped logs under `output/eval_*.log`. Use
+`python3 scripts/collect_eval.py --list` to list valid design and technique
+labels for smaller reproductions.
+
 ## Running a Full Evaluation
 
 `scripts/collect_eval.py` automates a full evaluation by running every
@@ -139,7 +199,7 @@ sudo ln -s $(realpath abc) /usr/local/bin/abc_exp
 
 # rIC3 (build from the workspace root)
 cargo build --release
-sudo ln -s $(realpath target/release/rIC3_exp_latest) /usr/local/bin/rIC3_exp_latest
+sudo ln -s $(realpath target/release/rIC3) /usr/local/bin/rIC3_exp_latest
 ```
 
 Verify both are accessible:

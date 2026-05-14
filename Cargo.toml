@@ -1,4 +1,13 @@
 [workspace]
+resolver = "3"
 members = [
-    "solvers/rIC3"
+    "solvers/rIC3_exp"
         ]
+
+[profile.dev]
+opt-level = 3
+
+[profile.release]
+lto = true
+panic = "abort"
+strip = true
