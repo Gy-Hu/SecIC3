@@ -107,7 +107,19 @@ resolve_abc() {
   fi
 }
 
-resolve_ric3() {
+resolve_ric3_baseline() {
+  if [ -n "${RIC3_BASELINE:-}" ]; then
+    echo "${RIC3_BASELINE}"
+  elif [ -x "${repo_root}/solvers/rIC3/target/release/rIC3" ]; then
+    echo "${repo_root}/solvers/rIC3/target/release/rIC3"
+  elif command -v rIC3_baseline >/dev/null 2>&1; then
+    command -v rIC3_baseline
+  else
+    return 1
+  fi
+}
+
+resolve_ric3_exp() {
   if [ -n "${RIC3_EXP:-}" ]; then
     echo "${RIC3_EXP}"
   elif [ -x "${repo_root}/target/release/rIC3_exp_latest" ]; then
@@ -120,8 +132,6 @@ resolve_ric3() {
     echo "${repo_root}/solvers/rIC3_exp/target/release/rIC3"
   elif command -v rIC3_exp_latest >/dev/null 2>&1; then
     command -v rIC3_exp_latest
-  elif command -v rIC3 >/dev/null 2>&1; then
-    command -v rIC3
   else
     return 1
   fi
@@ -245,16 +255,26 @@ fi
 map_path="--model-map ${output_dir}/${file}.map"
 relation_path="--relation-file ${output_dir}/${file}.relation"
 
-rIC3_options="--no-abc"
-if $symmetry;   then rIC3_options="${rIC3_options} --symmetry"; fi
-if $predicate;  then rIC3_options="${rIC3_options} --equiv-predicate"; fi
-if $iterative;  then rIC3_options="${rIC3_options} --iterative-predicate-replacement"; fi
-if $exhaustive; then rIC3_options="${rIC3_options} --exhaustive-predicate-replacement"; fi
+rIC3_options=""
+ric3_flavor="baseline"
+if $symmetry || $predicate || $iterative || $exhaustive; then
+  ric3_flavor="exp"
+  rIC3_options="--no-abc"
+  if $symmetry;   then rIC3_options="${rIC3_options} --symmetry"; fi
+  if $predicate;  then rIC3_options="${rIC3_options} --equiv-predicate"; fi
+  if $iterative;  then rIC3_options="${rIC3_options} --iterative-predicate-replacement"; fi
+  if $exhaustive; then rIC3_options="${rIC3_options} --exhaustive-predicate-replacement"; fi
+fi
 
 ric3_status=0
 if $rIC3; then
-  if ! ric3_bin="$(resolve_ric3)"; then
-    echo "ERROR: cannot find rIC3_exp_latest. Build rIC3_exp or set RIC3_EXP." >&2
+  if [ "${ric3_flavor}" = "baseline" ]; then
+    if ! ric3_bin="$(resolve_ric3_baseline)"; then
+      echo "ERROR: cannot find baseline rIC3. Build solvers/rIC3 or set RIC3_BASELINE." >&2
+      exit 127
+    fi
+  elif ! ric3_bin="$(resolve_ric3_exp)"; then
+    echo "ERROR: cannot find rIC3_exp. Build rIC3_exp or set RIC3_EXP." >&2
     exit 127
   fi
   rIC3_command="${ric3_bin} --engine ic3 ${map_path} ${relation_path} ${rIC3_options} ${output_dir}/${file}.aig"

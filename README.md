@@ -64,20 +64,16 @@ For VSCode devcontainer support, the image must be named `shortcutlogic`.
 
 1. Install Yosys via [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) and ensure `yosys` is on your `PATH`.
 2. Install Rust nightly: `rustup default nightly`
-3. Clone with submodules:
+3. Clone the repository:
    ```bash
-   git clone --recurse-submodules <repo-url>
+   git clone <repo-url>
    ```
 4. Build solvers:
    ```bash
-   # Build the SecIC3-enabled rIC3 backend
-   git submodule update --init solvers/rIC3_exp
-   git -C solvers/rIC3_exp submodule update --init \
-     deps/giputils deps/satif deps/abc-rs deps/btor-rs \
-     deps/cadical-rs deps/kissat-rs deps/logicrs
-   git -C solvers/rIC3_exp/deps/abc-rs submodule update --init
-   git -C solvers/rIC3_exp/deps/cadical-rs submodule update --init
-   git -C solvers/rIC3_exp/deps/kissat-rs submodule update --init
+   # Build the paper's baseline rIC3 backend
+   cargo build --release --manifest-path solvers/rIC3/Cargo.toml
+
+   # Build the SecIC3-enabled rIC3_exp backend
    cargo build --release
 
    # Build ABC
@@ -162,10 +158,11 @@ python3 scripts/collect_eval.py \
   --timeout 60
 ```
 
-To run the full 160-run sweep, including rIC3 configurations, build the
-SecIC3-enabled rIC3 backend first. The local binary is `target/release/rIC3`;
-the scripts also accept `RIC3_EXP=/path/to/rIC3` or a compatibility symlink
-named `rIC3_exp_latest`.
+To run the full 160-run sweep, including rIC3 configurations, build both Rust
+backends first. `ric3_orig` uses the baseline binary at
+`solvers/rIC3/target/release/rIC3`. The other `ric3_*` configurations use the
+SecIC3-enabled rIC3_exp binary from the workspace root. The scripts also accept
+`RIC3_BASELINE=/path/to/rIC3` and `RIC3_EXP=/path/to/rIC3`.
 
 ```bash
 python3 scripts/collect_eval.py --timeout 60
@@ -190,14 +187,19 @@ into a single timestamped log file.
 
 ### Prerequisites
 
-Both solver binaries must be on your `PATH`:
+Solver binaries can be discovered from the repo-local build paths or from your
+`PATH`:
 
 ```bash
 # ABC (build from the submodule, then symlink or add to PATH)
 cd solvers/abc_exp && make -j$(nproc)
 sudo ln -s $(realpath abc) /usr/local/bin/abc_exp
 
-# rIC3 (build from the workspace root)
+# baseline rIC3
+cargo build --release --manifest-path solvers/rIC3/Cargo.toml
+sudo ln -s $(realpath solvers/rIC3/target/release/rIC3) /usr/local/bin/rIC3_baseline
+
+# rIC3_exp (build from the workspace root)
 cargo build --release
 sudo ln -s $(realpath target/release/rIC3) /usr/local/bin/rIC3_exp_latest
 ```
@@ -205,6 +207,7 @@ sudo ln -s $(realpath target/release/rIC3) /usr/local/bin/rIC3_exp_latest
 Verify both are accessible:
 ```bash
 which abc_exp          # should print a path
+which rIC3_baseline    # should print a path
 which rIC3_exp_latest  # should print a path
 ```
 

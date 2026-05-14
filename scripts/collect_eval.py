@@ -156,20 +156,25 @@ abc_path = (
     local_executable("solvers", "abc_exp", "abc")
     or shutil.which("abc_exp")
 )
-ric3_path = (
+ric3_baseline_path = (
+    local_executable("solvers", "rIC3", "target", "release", "rIC3")
+    or shutil.which("rIC3_baseline")
+)
+ric3_exp_path = (
     local_executable("target", "release", "rIC3_exp_latest")
     or local_executable("solvers", "rIC3_exp", "target", "release", "rIC3_exp_latest")
     or local_executable("target", "release", "rIC3")
     or local_executable("solvers", "rIC3_exp", "target", "release", "rIC3")
     or shutil.which("rIC3_exp_latest")
-    or shutil.which("rIC3")
 )
 
 runner_env = os.environ.copy()
 if abc_path:
     runner_env["ABC_EXP"] = abc_path
-if ric3_path:
-    runner_env["RIC3_EXP"] = ric3_path
+if ric3_baseline_path:
+    runner_env["RIC3_BASELINE"] = ric3_baseline_path
+if ric3_exp_path:
+    runner_env["RIC3_EXP"] = ric3_exp_path
 
 
 # ---------------------------------------------------------------------------
@@ -299,11 +304,29 @@ with open(log_filename, "w") as log_file:
     log("\n\n")
 
     # --- Check that rIC3 is available --------------------------------------
-    log("#### Ensuring `rIC3` is available ####\n")
-    if ric3_path:
-        log(f"ok: {ric3_path}\n")
-    elif any("ric3" in tech for tech in selected_techniques):
-        log("WARNING: rIC3 techniques selected, but rIC3_exp_latest is unavailable; those runs will be skipped.\n")
+    needs_ric3_baseline = "ric3_orig" in selected_techniques
+    needs_ric3_exp = any(
+        tech.startswith("ric3_") and tech != "ric3_orig"
+        for tech in selected_techniques
+    )
+
+    log("#### Ensuring baseline `rIC3` is available ####\n")
+    if ric3_baseline_path:
+        log(f"ok: {ric3_baseline_path}\n")
+    elif needs_ric3_baseline:
+        log("WARNING: ric3_orig selected, but baseline rIC3 is unavailable; that run will be skipped.\n")
+        log("Build it with: cargo build --release --manifest-path solvers/rIC3/Cargo.toml\n")
+    else:
+        log("not needed for selected techniques\n")
+
+    log("\n\n")
+
+    log("#### Ensuring `rIC3_exp` is available ####\n")
+    if ric3_exp_path:
+        log(f"ok: {ric3_exp_path}\n")
+    elif needs_ric3_exp:
+        log("WARNING: rIC3_exp techniques selected, but rIC3_exp is unavailable; those runs will be skipped.\n")
+        log("Build it with: cargo build --release\n")
     else:
         log("not needed for selected techniques\n")
 
@@ -311,8 +334,11 @@ with open(log_filename, "w") as log_file:
 
     # --- Run all technique × benchmark combinations -----------------------
     for tech in selected_techniques:
-        if "ric3" in tech and not ric3_path:
-            log(f"#### Skipping technique {tech}: rIC3 unavailable ####\n\n")
+        if tech == "ric3_orig" and not ric3_baseline_path:
+            log(f"#### Skipping technique {tech}: baseline rIC3 unavailable ####\n\n")
+            continue
+        if tech.startswith("ric3_") and tech != "ric3_orig" and not ric3_exp_path:
+            log(f"#### Skipping technique {tech}: rIC3_exp unavailable ####\n\n")
             continue
 
         for name in selected_examples:

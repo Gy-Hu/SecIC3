@@ -2,7 +2,10 @@
 resolver = "3"
 members = [
     "solvers/rIC3_exp"
-        ]
+]
+exclude = [
+    "solvers/rIC3",
+]
 
 [profile.dev]
 opt-level = 3
